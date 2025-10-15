@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema de Biblioteca</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', sans-serif; }
+        body { background: #f4f6f8; color: #333; padding: 20px; }
+        h1 { text-align: center; margin-bottom: 20px; color: #2c3e50; }
+
+        /* Abas */
+        .tabs { display: flex; justify-content: center; margin-bottom: 20px; gap: 10px; }
+        .tab { padding: 10px 20px; background: #3498db; color: #fff; border-radius: 5px; cursor: pointer; transition: 0.3s; }
+        .tab.active { background: #2980b9; }
+        .tab:hover { background: #2980b9; }
+
+        /* Seções */
+        .section { display: none; }
+        .section.active { display: block; }
+
+        /* Formulários */
+        form { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; justify-content: center; }
+        input, select, button { padding: 10px; border-radius: 5px; border: 1px solid #ccc; font-size: 1rem; }
+        button { cursor: pointer; background-color: #27ae60; color: #fff; border: none; transition: 0.3s; }
+        button:hover { background-color: #1e8449; }
+
+        /* Tabelas */
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th, td { padding: 10px; border-bottom: 1px solid #ddd; text-align: left; }
+        th { background-color: #3498db; color: #fff; }
+        tr:hover { background-color: #f1f1f1; }
+        .borrowed { color: #e74c3c; font-weight: bold; }
+        .available { color: #27ae60; font-weight: bold; }
+
+    </style>
+</head>
+<body>
+
+<h1>Sistema de Biblioteca</h1>
+
+<div class="tabs">
+    <div class="tab active" data-target="booksSection">Livros</div>
+    <div class="tab" data-target="loansSection">Empréstimos</div>
+</div>
+
+<!-- Seção de Livros -->
+<div id="booksSection" class="section active">
+
+    <!-- Adicionar livro -->
+    <form id="addBookForm">
+        <input type="text" id="bookTitle" placeholder="Título do livro" required>
+        <input type="text" id="bookAuthor" placeholder="Autor do livro" required>
+        <button type="submit">Adicionar Livro</button>
+    </form>
+
+    <!-- Buscar livro -->
+    <form id="searchForm">
+        <input type="text" id="searchQuery" placeholder="Buscar por título ou autor">
+        <button type="submit">Buscar</button>
+    </form>
+
+    <!-- Lista de livros -->
+    <table>
+        <thead>
+        <tr>
+            <th>ID</th>
+            <th>Título</th>
+            <th>Autor</th>
+            <th>Status</th>
+            <th>Ações</th>
+        </tr>
+        </thead>
+        <tbody id="booksTableBody"></tbody>
+    </table>
+</div>
+
+<!-- Seção de Empréstimos -->
+<div id="loansSection" class="section">
+    <h2>Emprestar Livro</h2>
+    <form id="borrowForm">
+        <select id="borrowBookSelect" required></select>
+        <select id="borrowUserSelect" required></select>
+        <button type="submit">Emprestar</button>
+    </form>
+
+    <h2>Lista de Empréstimos</h2>
+    <table>
+        <thead>
+        <tr>
+            <th>ID</th>
+            <th>Livro</th>
+            <th>Usuário</th>
+            <th>Data Empréstimo</th>
+            <th>Data Devolução</th>
+            <th>Ações</th>
+        </tr>
+        </thead>
+        <tbody id="loansTableBody"></tbody>
+    </table>
+</div>
+
+<script>
+    const API_BOOKS = "http://localhost:8080/books";
+    const API_USERS = "http://localhost:8080/users";
+    const API_LOANS = "http://localhost:8080/Loans";
+
+    // ---- Abas ----
+    document.querySelectorAll('.tab').forEach(tab => {
+        tab.addEventListener('click', () => {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+            tab.classList.add('active');
+            document.getElementById(tab.dataset.target).classList.add('active');
+        });
+    });
+
+    // ---- Livros ----
+    async function fetchBooks() {
+        const res = await fetch(API_BOOKS);
+        const books = await res.json();
+        renderBooks(books);
+        fillBorrowBookSelect(books.filter(b => !b.borrowed));
+    }
+
+    function renderBooks(books) {
+        const tbody = document.getElementById("booksTableBody");
+        tbody.innerHTML = "";
+        books.forEach(book => {
+            const tr = document.createElement("tr");
+            tr.innerHTML = `
+                <td>${book.id}</td>
+                <td>${book.title}</td>
+                <td>${book.author}</td>
+                <td class="${book.borrowed ? 'borrowed' : 'available'}">${book.borrowed ? 'Emprestado' : 'Disponível'}</td>
+                <td>
+                    <button ${book.borrowed ? 'disabled' : ''} onclick="showBorrowSection(${book.id})">Emprestar</button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+    // Adicionar livro
+    document.getElementById("addBookForm").addEventListener("submit", async e => {
+        e.preventDefault();
+        const newBook = {
+            title: document.getElementById("bookTitle").value,
+            author: document.getElementById("bookAuthor").value
+        };
+        await fetch(API_BOOKS, { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(newBook) });
+        document.getElementById("addBookForm").reset();
+        fetchBooks();
+    });
+
+    // Buscar livros
+    document.getElementById("searchForm").addEventListener("submit", async e => {
+        e.preventDefault();
+        const query = document.getElementById("searchQuery").value;
+        let books = [];
+        if(query) {
+            const resTitle = await fetch(`${API_BOOKS}/searchBooks?title=${encodeURIComponent(query)}`);
+            const resAuthor = await fetch(`${API_BOOKS}/searchAuthors?author=${encodeURIComponent(query)}`);
+            const booksByTitle = await resTitle.json();
+            const booksByAuthor = await resAuthor.json();
+            const ids = new Set();
+            books = [...booksByTitle, ...booksByAuthor].filter(b => !ids.has(b.id) && ids.add(b.id));
+        } else {
+            books = await (await fetch(API_BOOKS)).json();
+        }
+        renderBooks(books);
+    });
+
+    // ---- Usuários ----
+    async function fetchUsers() {
+        const res = await fetch(API_USERS);
+        const users = await res.json();
+        fillBorrowUserSelect(users);
+    }
+
+    // Preenche select de livros para empréstimo
+    function fillBorrowBookSelect(books) {
+        const select = document.getElementById("borrowBookSelect");
+        select.innerHTML = "<option value=''>Selecione um livro</option>";
+        books.forEach(b => {
+            select.innerHTML += `<option value="${b.id}">${b.title} (${b.author})</option>`;
+        });
+    }
+
+    // Preenche select de usuários
+    function fillBorrowUserSelect(users) {
+        const select = document.getElementById("borrowUserSelect");
+        select.innerHTML = "<option value=''>Selecione um usuário</option>";
+        users.forEach(u => {
+            select.innerHTML += `<option value="${u.id}">${u.name} (${u.email})</option>`;
+        });
+    }
+
+    // Mostrar seção de empréstimo
+    function showBorrowSection(bookId) {
+        document.querySelector('[data-target="loansSection"]').click();
+        document.getElementById("borrowBookSelect").value = bookId;
+    }
+
+    // ---- Empréstimos ----
+    async function fetchLoans() {
+        const res = await fetch(API_LOANS);
+        const loans = await res.json();
+        renderLoans(loans);
+    }
+
+    function renderLoans(loans) {
+        const tbody = document.getElementById("loansTableBody");
+        tbody.innerHTML = "";
+        loans.forEach(loan => {
+            const tr = document.createElement("tr");
+            tr.innerHTML = `
+                <td>${loan.id}</td>
+                <td>${loan.book.title}</td>
+                <td>${loan.user.name}</td>
+                <td>${loan.loanDate ? loan.loanDate : '-'}</td>
+                <td>${loan.returnDate ? loan.returnDate : '-'}</td>
+                <td>
+                    ${!loan.returnDate ? `<button onclick="returnBook(${loan.id})">Devolver</button>` : ''}
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+    // Emprestar livro
+    document.getElementById("borrowForm").addEventListener("submit", async e => {
+        e.preventDefault();
+        const bookId = document.getElementById("borrowBookSelect").value;
+        const userId = document.getElementById("borrowUserSelect").value;
+        if(!bookId || !userId) { alert("Selecione livro e usuário!"); return; }
+
+        await fetch(API_LOANS, {
+            method: "POST",
+            headers: {"Content-Type":"application/json"},
+            body: JSON.stringify({
+                book: { id: parseInt(bookId) },
+                user: { id: parseInt(userId) }
+            })
+        });
+
+        fetchBooks();
+        fetchLoans();
+    });
+
+    // Devolver livro
+    async function returnBook(loanId) {
+        const loanRes = await fetch(`${API_LOANS}/${loanId}`);
+        const loan = await loanRes.json();
+        await fetch(`${API_LOANS}/${loanId}/return`, { method: "PATCH" });
+        fetchBooks();
+        fetchLoans();
+    }
+
+    // Inicializa tudo
+    fetchBooks();
+    fetchUsers();
+    fetchLoans();
+</script>
+</body>
+</html>
